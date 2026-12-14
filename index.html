@@ -21,7 +21,7 @@
     }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); touch-action: manipulation; }
   body { font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding-bottom: calc(90px + env(safe-area-inset-bottom)); }
   header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding: calc(10px + env(safe-area-inset-top)) 0 8px; }
   .top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding: 0 16px; gap: 2px 8px; }
@@ -67,8 +67,7 @@
   .foot .ghostbtn { flex: 0 0 auto; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
   .weekhead { font-size: 13px; font-weight: 700; color: var(--muted); margin: 18px 4px 8px; letter-spacing: .04em; text-transform: uppercase; }
   .weekhead:first-child { margin-top: 4px; }
-  .opt { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; transition: transform .12s, background-color .12s; }
-  .opt.pressing { transform: scale(.985); background: var(--chip); }
+  .opt { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
   .hint { font-size: 12px; color: var(--muted); padding: 6px 16px 0; }
   .why { margin-top: 10px; font-size: 14px; line-height: 1.45; border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; color: var(--ink); }
   .why b { color: var(--accent); }
@@ -106,7 +105,7 @@
     <button class="tool" id="tShuffle">Shuffle</button>
     <button class="tool" id="tReset">Reset this view</button>
   </div>
-  <div class="hint">Tip: long-press any answer to see what it means.</div>
+  <div class="hint">Tip: double-tap any answer to see what it means.</div>
   <div class="bar"><i id="bar"></i></div>
 </header>
 <main id="list"></main>
@@ -130,6 +129,7 @@ ALL.forEach(q => { const e = EXPL[q.id] || {}; q.d = e.d || []; q.x = e.x || '';
 // ---- Meaning sheet ----
 const sheet = document.getElementById('sheet'), scrim = document.getElementById('scrim');
 let sheetOpen = false, openedAt = 0, ownBack = false;
+let lastTap = null; const DOUBLE_MS = 350;
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 function showSheet(title, build) {
   sheet.innerHTML = '';
@@ -256,18 +256,20 @@ function card(q) {
     const L = document.createElement('span'); L.className = 'L'; L.textContent = LET[i];
     const T = document.createElement('span'); T.textContent = t;
     b.append(L, T);
-    // long-press = show meaning
-    let timer = null, fired = false, start = null;
-    const cancel = () => { clearTimeout(timer); timer = null; b.classList.remove('pressing'); };
-    b.addEventListener('pointerdown', e => {
-      fired = false; start = [e.clientX, e.clientY]; b.classList.add('pressing');
-      timer = setTimeout(() => { fired = true; cancel(); if (navigator.vibrate) navigator.vibrate(12); openOption(q, i); }, 450);
-    });
-    b.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 10) cancel(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => b.addEventListener(t, cancel));
-    b.addEventListener('contextmenu', e => e.preventDefault());
+    // single tap = select; double tap = show meaning (and undo the first tap's selection)
     b.onclick = () => {
-      if (fired) { fired = false; return; }
+      const now = Date.now();
+      if (lastTap && lastTap.id === q.id && lastTap.i === i && now - lastTap.t < DOUBLE_MS) {
+        const prev = lastTap.prev; lastTap = null;
+        if (!st.checked[q.id]) {
+          if (prev) st.picks[q.id] = prev; else delete st.picks[q.id];
+          save(); c.replaceWith(card(q));
+        }
+        if (navigator.vibrate) navigator.vibrate(10);
+        openOption(q, i);
+        return;
+      }
+      lastTap = { id: q.id, i, t: now, prev: st.picks[q.id] ? st.picks[q.id].slice() : null };
       if (st.checked[q.id]) return;
       let p = (st.picks[q.id] || []).slice();
       if (multi) p = p.includes(i) ? p.filter(x => x !== i) : p.concat(i);
